@@ -327,6 +327,7 @@ const NEW_PROGRAM_START=new Date(2026,10,15);
 const dayKeys=['sun','mon','tue','wed','thu','fri','sat'];
 function getProgramMode(d){
   const ds=dateStr(d);
+  if(ds>='2026-12-07')return 'december';
   if(ds>='2026-11-11'&&ds<='2026-11-14')return 'recovery';
   if(ds>='2026-11-15')return 'november';
   return 'legacy';
@@ -334,6 +335,12 @@ function getProgramMode(d){
 function getNewProgramWeek(d){return Math.max(1,Math.floor((d.getTime()-NEW_PROGRAM_START.getTime())/604800000)+1);}
 function resolveDayContentId(d,dayKey){
   const mode=getProgramMode(d);
+  if(mode==='december'){
+    const schedule=dateStr(d)<='2026-12-12'
+      ?{sun:'rest',mon:'wod',tue:'squat',wed:'upper',thu:'hinge',fri:'rest',sat:'rest'}
+      :{sun:'wod',mon:'squat',tue:'easy',wed:'upper',thu:'hinge',fri:'rest',sat:'rest'};
+    return 'dec-'+schedule[dayKey];
+  }
   if(mode==='recovery')return 'recovery-'+dayKey;
   if(mode==='november')return 'nov-'+dayKey;
   return 'day-'+dayKey;
@@ -349,8 +356,39 @@ function activateCurrentDay(){
   const activeIndex=dayKeys.indexOf(cDay);
   tabs[activeIndex].classList.add('active');
   const mode=getProgramMode(viewDate);
-  const restDays=mode==='november'?['tue','fri','sat']:mode==='recovery'?['sun','mon','tue']:['tue','wed','sat'];
+  const restDays=mode==='december'?(dateStr(viewDate)<='2026-12-12'?['sun','fri','sat']:['tue','fri','sat']):mode==='november'?['tue','fri','sat']:mode==='recovery'?['sun','mon','tue']:['tue','wed','sat'];
   tabs.forEach((tab,i)=>tab.classList.toggle('rest-day',restDays.includes(dayKeys[i])));
+  if(mode==='december'){
+    const heading=panel.querySelector('.section-title');
+    if(heading&&panel.dataset.sessionTitle)heading.textContent=dayNames[viewDate.getDay()]+' — '+panel.dataset.sessionTitle;
+    panel.querySelector('[data-schedule-note]').textContent=dateStr(viewDate)<='2026-12-12'
+      ?'Dec 7-10: Mon WOD, Tue squat, Wed upper, Thu deadlift. Fri/Sat rest. Four consecutive days are optional, not a requirement: keep lifting at RPE 6-7 this week, skip optional accessories, and rest if fatigue or technique worsens. Do not make up missed work.'
+      :'Weekly order: Sun WOD, Mon squat, Wed upper, Thu deadlift. Tue optional easy cardio; Fri/Sat rest. Keep sessions under 60 min; add reps before load.';
+  }
+}
+function createDecemberPanels(){
+  const sessions={wod:['nov-thu','Pull-Up Volume + WOD'],squat:['nov-sun','Squat Strength + Core'],upper:['nov-mon','Pull-Up + Upper Strength'],hinge:['nov-wed','Deadlift + Power + Core'],easy:['nov-tue','Optional Easy Cardio'],rest:['nov-fri','Rest']};
+  for(const [key,[source,title]] of Object.entries(sessions)){
+    const panel=document.getElementById(source).cloneNode(true);
+    panel.id='dec-'+key;
+    panel.classList.remove('active');
+    panel.dataset.sessionTitle=title;
+    panel.querySelectorAll('[data-key]').forEach(field=>field.dataset.key='dec-'+key+'-'+field.dataset.key);
+    const note=document.createElement('div');
+    note.className='section';
+    const text=document.createElement('div');
+    text.className='exercise-note';
+    text.setAttribute('data-schedule-note','');
+    note.appendChild(text);
+    panel.prepend(note);
+    if(key==='wod'){
+      const instruction=document.createElement('div');
+      instruction.className='exercise-note';
+      instruction.textContent='If already fatigued, cap conditioning at RPE 7 and 8-10 min, or substitute easy cardio. No all-out efforts to compensate for missed training. Choose any listed workout and rotate through Weeks 1-4. Use assistance that leaves 2 clean reps in reserve.';
+      note.appendChild(instruction);
+    }
+    document.getElementById('nov-sat').after(panel);
+  }
 }
 function showDay(d,syncDate=true){
   if(cDay){autoSave();}
@@ -427,7 +465,7 @@ function updateDateDisplay(){
   const tbtn=document.getElementById('todayBtn');
   const mode=getProgramMode(viewDate);
   const wk=getWeekNum(viewDate);
-  const wkLabel=mode==='recovery'?' — Recovery Re-entry':mode==='november'?' — Build Week '+getNewProgramWeek(viewDate):wk>0&&wk<=12?' — Week '+wk:wk>12?' — Post-program':'';
+  const wkLabel=mode==='december'?(ds<='2026-12-12'?' — Shifted training week':' — WOD-first schedule'):mode==='recovery'?' — Recovery Re-entry':mode==='november'?' — Build Week '+getNewProgramWeek(viewDate):wk>0&&wk<=12?' — Week '+wk:wk>12?' — Post-program':'';
   if(isToday){disp.textContent='📅 Today';sub.textContent=dateStr(viewDate)+wkLabel;} else {disp.textContent=dayNames[viewDate.getDay()]+', '+monthNames[viewDate.getMonth()]+' '+viewDate.getDate();sub.textContent=wkLabel.trim();}
   tbtn.classList.toggle('on-today',isToday);
   const phaseSelector=document.getElementById('phaseSelector');
@@ -441,7 +479,9 @@ function updateDateDisplay(){
     document.getElementById('phaseInfo').textContent='Nov 11-14 — restore movement, breathing, and training tolerance — RPE 6-7';
   }else{
     phaseSelector.style.display='none';deloadWrap.style.display='none';title.textContent='STRENGTH + PULL-UPS + ENGINE';
-    document.getElementById('phaseInfo').textContent='Build Week '+getNewProgramWeek(viewDate)+' — 4 sessions under 60 min — add reps before load';
+    document.getElementById('phaseInfo').textContent=mode==='december'
+      ?(ds<='2026-12-12'?'Dec 7-10: Mon WOD / Tue squat / Wed upper / Thu deadlift. Fri-Sat rest.':'Sun WOD / Mon squat / Wed upper / Thu deadlift. Under 60 min.')
+      :'Build Week '+getNewProgramWeek(viewDate)+' — 4 sessions under 60 min — add reps before load';
   }
 }
 function shiftDate(days){
@@ -473,7 +513,7 @@ function autoSave(){
   const ds=dateStr(viewDate);
   const el=getCurrentDayElement();
   if(!el)return;
-  const data={};
+  const data=getProgramMode(viewDate)==='december'?JSON.parse(localStorage.getItem('t_'+cDay+'_'+ds)||'{}'):{};
   let hasData=false;
   el.querySelectorAll('[data-key]').forEach(inp=>{
     const k=inp.getAttribute('data-key');
@@ -488,7 +528,7 @@ function autoSave(){
 }
 function saveData(){
   const ds=dateStr(viewDate);
-  const el=getCurrentDayElement();const data={};
+  const el=getCurrentDayElement();const data=getProgramMode(viewDate)==='december'?JSON.parse(localStorage.getItem('t_'+cDay+'_'+ds)||'{}'):{};
   el.querySelectorAll('[data-key]').forEach(inp=>{
     const k=inp.getAttribute('data-key');
     if(inp.type==='checkbox')data[k]=inp.checked;else data[k]=inp.value;
@@ -511,7 +551,7 @@ function loadCurrentDay(){
       const v=data[k];
       if(v!==undefined){usedKeys=true;if(inp.type==='checkbox')inp.checked=v;else inp.value=v;}
     });
-    if(!usedKeys){
+    if(!usedKeys&&getProgramMode(viewDate)!=='december'){
       el.querySelectorAll('input,select,textarea').forEach((inp,i)=>{
         const v=data[cDay+'_'+i];
         if(v!==undefined){if(inp.type==='checkbox')inp.checked=v;else inp.value=v;}
@@ -534,7 +574,7 @@ function loadData(){
       const v=data[k];
       if(v!==undefined){usedKeys=true;if(inp.type==='checkbox')inp.checked=v;else inp.value=v;}
     });
-    if(!usedKeys){
+    if(!usedKeys&&getProgramMode(viewDate)!=='december'){
       el.querySelectorAll('input,select,textarea').forEach((inp,i)=>{
         const v=data[cDay+'_'+i];
         if(v!==undefined){if(inp.type==='checkbox')inp.checked=v;else inp.value=v;}
@@ -544,6 +584,7 @@ function loadData(){
     if(data._weight){document.getElementById('daily-weight').value=data._weight;}
   }
 }
+createDecemberPanels();
 const dayMap=['sun','mon','tue','wed','thu','fri','sat'];cDay=dayMap[new Date().getDay()];updateDeloadBtn();updateDateDisplay();activateCurrentDay();clearCurrentFields();loadCurrentDay();
 </script>
 </body>
