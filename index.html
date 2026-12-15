@@ -365,6 +365,76 @@ function activateCurrentDay(){
       ?'Dec 7-10: Mon WOD, Tue squat, Wed upper, Thu deadlift. Fri/Sat rest. Four consecutive days are optional, not a requirement: keep lifting at RPE 6-7 this week, skip optional accessories, and rest if fatigue or technique worsens. Do not make up missed work.'
       :'Weekly order: Sun WOD, Mon squat, Wed upper, Thu deadlift. Tue optional easy cardio; Fri/Sat rest. Keep sessions under 60 min; add reps before load.';
   }
+  renderCurrentDeload();
+}
+const deloadTextOriginals=new Map();
+function getDeloadDaysLeft(d=new Date()){
+  const start=localStorage.getItem('deload_start');
+  if(!start||!/^\d{4}-\d{2}-\d{2}$/.test(start))return 0;
+  const [year,month,day]=start.split('-').map(Number);
+  const elapsed=Math.floor((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())-Date.UTC(year,month-1,day))/86400000);
+  return elapsed>=0&&elapsed<7?7-elapsed:0;
+}
+function renderCurrentDeload(){
+  deloadTextOriginals.forEach((text,node)=>node.textContent=text);
+  deloadTextOriginals.clear();
+  document.querySelectorAll('[data-deload-guidance]').forEach(el=>el.remove());
+  const mode=getProgramMode(viewDate);
+  if(mode==='legacy'||!getDeloadDaysLeft(viewDate))return;
+  const panel=getCurrentDayElement();
+  const changeText=(node,text)=>{
+    if(!deloadTextOriginals.has(node))deloadTextOriginals.set(node,node.textContent);
+    node.textContent=text;
+  };
+  const guidance=document.createElement('div');
+  guidance.className='section';
+  guidance.setAttribute('data-deload-guidance','');
+  const heading=document.createElement('div');
+  heading.className='section-title';
+  heading.textContent='PERIOD DELOAD — optional, symptom-led';
+  const description=document.createElement('div');
+  description.className='exercise-note';
+  description.textContent='For this 7-day window: at most 2 working sets per exercise; use lighter loads as needed for RPE 6-7 (3-4 reps in reserve). No PRs, failed reps, negatives, or extra grip work. Optional accessories may be skipped. All logging fields stay available; leave unused sets blank. Rest instead if pain or fatigue prevents comfortable training. Tap the button to end early when ready.';
+  guidance.append(heading,description);
+  panel.prepend(guidance);
+  const nodes=new Set();
+  panel.querySelectorAll('.section-title,.section-subtitle,.exercise-name,.exercise-note,.rest-desc,.rest-title,li').forEach(el=>{
+    if(el.closest('[data-deload-guidance]'))return;
+    const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+    while(walker.nextNode())nodes.add(walker.currentNode);
+  });
+  nodes.forEach(node=>{
+    const text=node.textContent
+      .replace(/\b[3-5]\s*[×x]\s*(?=\d)/g,'2×')
+      .replace(/\b[3-5] rounds\b/gi,'2 rounds')
+      .replace(/\b(?:45-55|45-60|50-60|55-60) min\b/g,'30-45 min')
+      .replace(/Weeks 1-2: rebuild at RPE 7\. Weeks 3-4: RPE 7\.5-8\. Add reps first; add 2-2\.5 kg only after every set is clean\./g,'Deload: RPE 6-7; no load progression this week.');
+    if(text!==node.textContent)changeText(node,text);
+  });
+  panel.querySelectorAll('.section').forEach(section=>{
+    if(section.hasAttribute('data-deload-guidance'))return;
+    const title=section.querySelector('.section-title');
+    if(!title)return;
+    const label=title.textContent;
+    const replaceLeafText=(element,text)=>{
+      if(!element)return;
+      const walker=document.createTreeWalker(element,NodeFilter.SHOW_TEXT);
+      const textNodes=[];
+      while(walker.nextNode())textNodes.push(walker.currentNode);
+      textNodes.forEach((node,index)=>changeText(node,index===0?text:''));
+    };
+    if(/Unassisted Pull-Ups|Pull-Up Singles/.test(label)){
+      replaceLeafText(title,'A. Assisted Pull-Ups — 2×3-5');
+      replaceLeafText(section.querySelector('.exercise-note'),'Use enough band or leg assistance to leave 3-4 clean reps in reserve. Rest 2-3 min. No unassisted tests, grinding, or negatives during this deload.');
+    }else if(/HIIT —/.test(label)){
+      replaceLeafText(title,'C. Deload Conditioning — Easy Cardio');
+      replaceLeafText(section.querySelector('.exercise-note'),'Replace the WOD with 15-25 min easy walking, cycling, or another comfortable mode at RPE 3-4. No intervals, timed rounds, or all-out work. Shorten or skip if symptoms worsen; log mode and duration below.');
+    }else if(/Hang Power Clean|A\. Power/.test(label)){
+      replaceLeafText(section.querySelector('.exercise-note'),'Optional technique work only: 2×2 at RPE 5-6, rest 90-120s. Skip if uncomfortable or fatigued; no heavy attempts.');
+    }else if(/Light-Band Pull-Ups/.test(label)){
+      replaceLeafText(section.querySelector('.exercise-note'),'Use as much assistance as needed for 2×4-6 with 3-4 reps in reserve. Rest 2 min; do not force the usual band.');
+    }
+  });
 }
 function createDecemberPanels(){
   const sessions={wod:['nov-thu','Pull-Up Volume + WOD'],squat:['nov-sun','Squat Strength + Core'],upper:['nov-mon','Pull-Up + Upper Strength'],hinge:['nov-wed','Deadlift + Power + Core'],easy:['nov-tue','Optional Easy Cardio'],rest:['nov-fri','Rest']};
@@ -422,7 +492,6 @@ function getPhaseForDate(d){
       const week=Math.floor(progDiff/7)+1;
       return week<=3?2:4; // Phase 2 (first deload) or Phase 4 (second deload)
     }
-    if(diff2>=7){localStorage.removeItem('deload_start');updateDeloadBtn();}
   }
   const diff=Math.floor((d.getTime()-PROGRAM_START.getTime())/86400000);
   if(diff<0) return 1;
@@ -433,19 +502,20 @@ function getPhaseForDate(d){
   return 6;
 }
 function toggleDeload(){
-  const existing=localStorage.getItem('deload_start');
-  if(existing){
-    if(confirm('End deload early?')){localStorage.removeItem('deload_start');updateDeloadBtn();updateDateDisplay();}
+  if(getDeloadDaysLeft()){
+    if(!confirm('End deload early?'))return;
+    localStorage.removeItem('deload_start');
   } else {
-    if(confirm('Start deload from today? (7 days)')){localStorage.setItem('deload_start',dateStr(new Date()));updateDeloadBtn();updateDateDisplay();}
+    if(!confirm('Start deload from today? (7 days)'))return;
+    localStorage.setItem('deload_start',dateStr(new Date()));
   }
+  updateDateDisplay();
+  activateCurrentDay();
 }
 function updateDeloadBtn(){
   const btn=document.getElementById('deloadBtn');
-  const existing=localStorage.getItem('deload_start');
-  if(existing){
-    const ds=new Date(existing);
-    const daysLeft=7-Math.floor((new Date().getTime()-ds.getTime())/86400000);
+  const daysLeft=getDeloadDaysLeft();
+  if(daysLeft){
     btn.textContent='✅ Deload Active ('+daysLeft+'d left) — tap to end';
     btn.style.background='#f59e0b';btn.style.color='#000';btn.style.borderColor='#f59e0b';
   } else {
@@ -471,14 +541,15 @@ function updateDateDisplay(){
   const phaseSelector=document.getElementById('phaseSelector');
   const deloadWrap=document.getElementById('deloadWrap');
   const title=document.getElementById('programTitle');
+  updateDeloadBtn();
   if(mode==='legacy'){
     phaseSelector.style.display='flex';deloadWrap.style.display='block';title.textContent='12-WEEK PRECONCEPTION PROGRAM';
     setPhase(getPhaseForDate(viewDate));
   }else if(mode==='recovery'){
-    phaseSelector.style.display='none';deloadWrap.style.display='none';title.textContent='RECOVERY RE-ENTRY';
+    phaseSelector.style.display='none';deloadWrap.style.display='block';title.textContent='RECOVERY RE-ENTRY';
     document.getElementById('phaseInfo').textContent='Nov 11-14 — restore movement, breathing, and training tolerance — RPE 6-7';
   }else{
-    phaseSelector.style.display='none';deloadWrap.style.display='none';title.textContent='STRENGTH + PULL-UPS + ENGINE';
+    phaseSelector.style.display='none';deloadWrap.style.display='block';title.textContent='STRENGTH + PULL-UPS + ENGINE';
     document.getElementById('phaseInfo').textContent=mode==='december'
       ?(ds<='2026-12-12'?'Dec 7-10: Mon WOD / Tue squat / Wed upper / Thu deadlift. Fri-Sat rest.':'Sun WOD / Mon squat / Wed upper / Thu deadlift. Under 60 min.')
       :'Build Week '+getNewProgramWeek(viewDate)+' — 4 sessions under 60 min — add reps before load';
