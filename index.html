@@ -375,21 +375,22 @@ function activateCurrentDay(){
 function getFocusedWeek(d){
   return Math.floor((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())-Date.UTC(2026,11,20))/604800000)+1;
 }
+const focusedWods=[
+  ['Thruster + row','6 light barbell thrusters, then row for the remainder of each 3-minute interval.'],
+  ['Wall ball + bike','10 wall balls, then bike for the remainder of each 3-minute interval.'],
+  ['Burpee + run','5 controlled burpees, then run for the remainder of each 3-minute interval.'],
+  ['Row / bike engine','Row OR bike at a hard, repeatable pace for each full 3-minute interval.'],
+  ['Swings + row','10 kettlebell swings, then row for the remainder of each 3-minute interval.'],
+  ['Thruster + swings + bike','6 light barbell thrusters + 8 kettlebell swings, then bike for the remainder of each 3-minute interval.']
+];
 function updateFocusedSession(){
   const week=getFocusedWeek(viewDate);
   const panel=getCurrentDayElement();
   panel.querySelector('[data-focus-guidance]').textContent='Block week '+week+' — Conditioning, pull-ups and muscle; Olympic skills retained. Mostly 2 reps in reserve. Add reps before the smallest load increase. No catch-up sessions or extra grip finishers. Stop for pain, pelvic pressure or leakage; reassess with your clinician if pregnancy occurs.';
   const wod=panel.querySelector('[data-focus-wod]');
   if(wod){
-    const workouts={
-      1:'12-minute AMRAP: 10 KB swings + 8 DB thrusters + 6 burpees.',
-      2:'4 rounds, 16-minute cap: 10 wall balls + 10 KB swings + 200 m run.',
-      3:'12-minute AMRAP: 10 KB swings + 8 DB thrusters + 6 burpees. Repeat week 1 loads; aim for more consistent pacing.',
-      4:'Planned deload: 15-25 min easy cardio at RPE 3-4 instead of the WOD. An earlier symptom-led deload can replace this planned one.',
-      5:'4 rounds, 16-minute cap: 10 wall balls + 10 KB swings + 200 m run. Repeat week 2 loads; compare completion time and effort.',
-      6:'12-minute AMRAP: 10 KB swings + 8 DB thrusters + 6 burpees. Repeat week 1 loads; compare rounds, technique and effort.'
-    };
-    wod.textContent=(workouts[week]||'Six-week block complete. Use a familiar WOD at controlled effort while reviewing the next block.')+' Familiar manageable loads; RPE 7-8, not all-out. Stop at the time cap. If fatigued, shorten to 8-10 min or use easy cardio. Record loads, result and effort.';
+    wod.textContent=(week===4?'Planned deload: 15-25 min easy cardio at RPE 3-4 instead of the WOD. ':'Choose ONE option below. Start with 3 × 3-minute work intervals, with 2 min easy recovery between. Build to 4 intervals only when recovery and Monday lifting are good. ')
+      +'Warm up for 8-10 min. Start at RPE 7-8; later intervals may approach 8-9 only with good technique and repeatable output. Not all-out. Zone 5 is not guaranteed: do not chase heart-rate readings. Repeat a choice at least twice before switching. Use an empty/light bar for smooth thrusters and controlled chest-height swings; reduce load if grip, shoulder or back fatigue limits breathing. If fatigued, shorten or substitute easy cardio. Record each interval, loads and effort.';
   }
 }
 function createFocusedPanels(){
@@ -425,8 +426,25 @@ function createFocusedPanels(){
       pu.querySelector('.section-title').textContent='A. Assisted Pull-Ups — 3×4-6';
       pu.querySelector('.exercise-note').textContent='Same band or leg-assistance setup and full range each week. Rest 2 min; leave 2 clean reps available. After two sessions of 6,6,6, reduce assistance slightly and return to sets of 4. No negatives or failed repetitions.';
       const wod=[...panel.querySelectorAll('.section')].find(el=>/HIIT/.test(el.querySelector('.section-title')?.textContent||''));
-      wod.querySelector('.section-title').textContent='C. WOD — 12-16 min';
+      wod.querySelector('.section-title').textContent='C. Interval WOD — Choose ONE';
       wod.querySelector('.exercise-note').setAttribute('data-focus-wod','');
+      const label=document.createElement('label');label.className='exercise-name';label.textContent='Your WOD choice: ';label.htmlFor='focus-wod-choice';
+      const choice=document.createElement('select');choice.id='focus-wod-choice';choice.className='rpe-select';choice.dataset.key='focus-sun-wod-choice';choice.style.width='100%';
+      const empty=document.createElement('option');empty.value='';empty.textContent='Select one WOD';choice.appendChild(empty);
+      const library=document.createElement('div');library.className='exercise-note';library.setAttribute('data-wod-library','');
+      focusedWods.forEach(([name,description],index)=>{
+        const option=document.createElement('option');option.value=String(index+1);option.textContent=(index+1)+'. '+name;choice.appendChild(option);
+        const entry=document.createElement('p');entry.textContent=(index+1)+'. '+name+': '+description;library.appendChild(entry);
+      });
+      wod.insertBefore(label,wod.querySelector('input'));
+      label.after(choice,library);
+      const intervals=section('Interval results','Record work distance/pace, load and perceived effort. Leave interval 4 blank if doing three.','wod-interval',4);
+      wod.appendChild(intervals);
+      wod.querySelector('input[data-key="focus-sun-nov-hiit-result"]').placeholder='Overall result / loads / effort';
+      panel.querySelectorAll('.warmup-list li').forEach(el=>{
+        const node=[...el.childNodes].find(n=>n.nodeType===Node.TEXT_NODE&&n.textContent.includes('Row/bike:'));
+        if(node)node.textContent=' Row/bike: 5-6 min progressive; then movement-specific warm-up (8-10 min total)';
+      });
       panel.insertBefore(section('Cool-down','5 min easy walking or cycling.'),panel.lastElementChild);
     }else if(day==='mon'){
       remove(/^Progression$|^D\. Choose One/);
@@ -534,6 +552,8 @@ function renderCurrentDeload(){
     }else if(/HIIT —|WOD —/.test(label)){
       replaceLeafText(title,'C. Deload Conditioning — Easy Cardio');
       replaceLeafText(section.querySelector('.exercise-note'),'Replace the WOD with 15-25 min easy walking, cycling, or another comfortable mode at RPE 3-4. No intervals, timed rounds, or all-out work. Shorten or skip if symptoms worsen; log mode and duration below.');
+      const library=section.querySelector('[data-wod-library]');
+      if(library)library.querySelectorAll('p').forEach(entry=>replaceLeafText(entry,''));
     }else if(/Hang Power Clean|A\. Power/.test(label)){
       replaceLeafText(section.querySelector('.exercise-note'),'Optional technique work only: 2×2 at RPE 5-6, rest 90-120s. Skip if uncomfortable or fatigued; no heavy attempts.');
     }else if(/Light-Band Pull-Ups/.test(label)){
