@@ -327,6 +327,7 @@ const NEW_PROGRAM_START=new Date(2026,10,15);
 const dayKeys=['sun','mon','tue','wed','thu','fri','sat'];
 function getProgramMode(d){
   const ds=dateStr(d);
+  if(ds>='2026-12-20')return 'focused';
   if(ds>='2026-12-07')return 'december';
   if(ds>='2026-11-11'&&ds<='2026-11-14')return 'recovery';
   if(ds>='2026-11-15')return 'november';
@@ -335,6 +336,7 @@ function getProgramMode(d){
 function getNewProgramWeek(d){return Math.max(1,Math.floor((d.getTime()-NEW_PROGRAM_START.getTime())/604800000)+1);}
 function resolveDayContentId(d,dayKey){
   const mode=getProgramMode(d);
+  if(mode==='focused')return 'focus-'+dayKey;
   if(mode==='december'){
     const schedule=dateStr(d)<='2026-12-12'
       ?{sun:'rest',mon:'wod',tue:'squat',wed:'upper',thu:'hinge',fri:'rest',sat:'rest'}
@@ -347,6 +349,8 @@ function resolveDayContentId(d,dayKey){
 }
 function getCurrentDayElement(){return document.querySelector('.day-content.active');}
 function activateCurrentDay(){
+  deloadTextOriginals.forEach((text,node)=>node.textContent=text);
+  deloadTextOriginals.clear();
   document.querySelectorAll('.day-content').forEach(el=>el.classList.remove('active'));
   document.querySelectorAll('.day-tab').forEach(t=>{t.classList.remove('active');t.classList.remove('rest-day');});
   const id=resolveDayContentId(viewDate,cDay);
@@ -356,7 +360,7 @@ function activateCurrentDay(){
   const activeIndex=dayKeys.indexOf(cDay);
   tabs[activeIndex].classList.add('active');
   const mode=getProgramMode(viewDate);
-  const restDays=mode==='december'?(dateStr(viewDate)<='2026-12-12'?['sun','fri','sat']:['tue','fri','sat']):mode==='november'?['tue','fri','sat']:mode==='recovery'?['sun','mon','tue']:['tue','wed','sat'];
+  const restDays=mode==='focused'?['tue','fri','sat']:mode==='december'?(dateStr(viewDate)<='2026-12-12'?['sun','fri','sat']:['tue','fri','sat']):mode==='november'?['tue','fri','sat']:mode==='recovery'?['sun','mon','tue']:['tue','wed','sat'];
   tabs.forEach((tab,i)=>tab.classList.toggle('rest-day',restDays.includes(dayKeys[i])));
   if(mode==='december'){
     const heading=panel.querySelector('.section-title');
@@ -365,7 +369,108 @@ function activateCurrentDay(){
       ?'Dec 7-10: Mon WOD, Tue squat, Wed upper, Thu deadlift. Fri/Sat rest. Four consecutive days are optional, not a requirement: keep lifting at RPE 6-7 this week, skip optional accessories, and rest if fatigue or technique worsens. Do not make up missed work.'
       :'Weekly order: Sun WOD, Mon squat, Wed upper, Thu deadlift. Tue optional easy cardio; Fri/Sat rest. Keep sessions under 60 min; add reps before load.';
   }
+  if(mode==='focused')updateFocusedSession();
   renderCurrentDeload();
+}
+function getFocusedWeek(d){
+  return Math.floor((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())-Date.UTC(2026,11,20))/604800000)+1;
+}
+function updateFocusedSession(){
+  const week=getFocusedWeek(viewDate);
+  const panel=getCurrentDayElement();
+  panel.querySelector('[data-focus-guidance]').textContent='Block week '+week+' — Conditioning, pull-ups and muscle; Olympic skills retained. Mostly 2 reps in reserve. Add reps before the smallest load increase. No catch-up sessions or extra grip finishers. Stop for pain, pelvic pressure or leakage; reassess with your clinician if pregnancy occurs.';
+  const wod=panel.querySelector('[data-focus-wod]');
+  if(wod){
+    const workouts={
+      1:'12-minute AMRAP: 10 KB swings + 8 DB thrusters + 6 burpees.',
+      2:'4 rounds, 16-minute cap: 10 wall balls + 10 KB swings + 200 m run.',
+      3:'12-minute AMRAP: 10 KB swings + 8 DB thrusters + 6 burpees. Repeat week 1 loads; aim for more consistent pacing.',
+      4:'Planned deload: 15-25 min easy cardio at RPE 3-4 instead of the WOD. An earlier symptom-led deload can replace this planned one.',
+      5:'4 rounds, 16-minute cap: 10 wall balls + 10 KB swings + 200 m run. Repeat week 2 loads; compare completion time and effort.',
+      6:'12-minute AMRAP: 10 KB swings + 8 DB thrusters + 6 burpees. Repeat week 1 loads; compare rounds, technique and effort.'
+    };
+    wod.textContent=(workouts[week]||'Six-week block complete. Use a familiar WOD at controlled effort while reviewing the next block.')+' Familiar manageable loads; RPE 7-8, not all-out. Stop at the time cap. If fatigued, shorten to 8-10 min or use easy cardio. Record loads, result and effort.';
+  }
+}
+function createFocusedPanels(){
+  const section=(title,note,key,count)=>{
+    const el=document.createElement('div');
+    el.className='section';
+    const heading=document.createElement('div');heading.className='section-title';heading.textContent=title;
+    const description=document.createElement('div');description.className='exercise-note';description.textContent=note;
+    el.append(heading,description);
+    if(key){
+      const grid=document.createElement('div');grid.className='sets-grid';
+      for(let i=1;i<=count;i++){
+        const input=document.createElement('input');input.className='set-input';input.dataset.key='focus-'+key+'-s'+i;input.placeholder='S'+i+' load / reps / time';grid.appendChild(input);
+      }
+      el.appendChild(grid);
+    }
+    return el;
+  };
+  for(const [day,source]of Object.entries({sun:'nov-thu',mon:'nov-sun',wed:'nov-mon',thu:'nov-wed',tue:'nov-tue',fri:'nov-fri',sat:'nov-fri'})){
+    const panel=document.getElementById(source).cloneNode(true);
+    panel.id='focus-'+day;panel.classList.remove('active');
+    panel.querySelectorAll('[data-key]').forEach(input=>input.dataset.key='focus-'+day+'-'+input.dataset.key);
+    const remove=(pattern)=>panel.querySelectorAll(':scope > .section').forEach(el=>{
+      if(pattern.test(el.querySelector('.section-title')?.textContent||''))el.remove();
+    });
+    const title=panel.querySelector('.section-title');
+    const sub=panel.querySelector('.section-subtitle');
+    const names={sun:'Sunday — Pull-Up Volume + WOD',mon:'Monday — Clean + Lower Strength and Muscle',wed:'Wednesday — Pull-Up Strength + Upper Muscle',thu:'Thursday — Olympic Skill + Hinge + Aerobic Base'};
+    if(names[day]){title.textContent=names[day];sub.textContent=day==='sun'?'40-50 min':'50-60 min';}
+    if(day==='sun'){
+      remove(/^B\. Row Variation/);
+      const pu=[...panel.querySelectorAll('.section')].find(el=>/Light-Band Pull-Ups/.test(el.querySelector('.section-title')?.textContent||''));
+      pu.querySelector('.section-title').textContent='A. Assisted Pull-Ups — 3×4-6';
+      pu.querySelector('.exercise-note').textContent='Same band or leg-assistance setup and full range each week. Rest 2 min; leave 2 clean reps available. After two sessions of 6,6,6, reduce assistance slightly and return to sets of 4. No negatives or failed repetitions.';
+      const wod=[...panel.querySelectorAll('.section')].find(el=>/HIIT/.test(el.querySelector('.section-title')?.textContent||''));
+      wod.querySelector('.section-title').textContent='C. WOD — 12-16 min';
+      wod.querySelector('.exercise-note').setAttribute('data-focus-wod','');
+      panel.insertBefore(section('Cool-down','5 min easy walking or cycling.'),panel.lastElementChild);
+    }else if(day==='mon'){
+      remove(/^Progression$|^D\. Choose One/);
+      const core=[...panel.querySelectorAll('.section')].find(el=>/^E\. Core/.test(el.querySelector('.section-title')?.textContent||''));
+      core.remove();
+      panel.insertBefore(section('D. Bulgarian Split Squat — 2×8-10/leg','Rest 90-120s; controlled full range. Leave about 2 reps available.','bss',2),panel.lastElementChild);
+      panel.insertBefore(section('E. Weighted Dead Bug + Controlled Pullover — 2×6-8/side','Keep ribs and pelvis controlled; progress load only with comfortable breathing and no back arching.','deadbug',2),panel.lastElementChild);
+      panel.querySelectorAll('.exercise-note').forEach(el=>{
+        if(/Start below your 65 kg/.test(el.textContent))el.textContent='Rest 2-3 min. Use current capacity, not a compulsory old load; leave about 2 reps available. Reach all sets of 6 before increasing.';
+      });
+    }else if(day==='wed'){
+      remove(/^D\. Arms/);
+      panel.querySelectorAll('.section-title,.exercise-name').forEach(el=>el.textContent=el.textContent.replace(/3 rounds|3×8-10|3×8\/arm/g,m=>m==='3 rounds'?'2 rounds':m==='3×8/arm'?'2×8-12/arm':'2×8-12').replace('One-Arm Row','Supported Row').replace('One-Arm DB Row','Supported DB Row'));
+      panel.querySelectorAll('.exercise-note').forEach(el=>{
+        if(/Week 1: 4 clean singles/.test(el.textContent))el.textContent='Up to 4 clean singles, resting 2-3 min. If the first attempt stalls, switch remaining sets to assisted triples; no repeated failures. After four singles are repeatable across two sessions, try 2,1,1, then gradually add clean reps.';
+      });
+      panel.querySelectorAll('[data-key$="nov-bench-s3"],[data-key$="nov-row-s3"]').forEach(el=>el.remove());
+      panel.insertBefore(section('A2. Assisted Pull-Ups — 2×4-6','Immediately after the unassisted practice; rest 2 min and leave 2 clean reps available. If all four strength sets were already assisted, skip this extra block. Same assistance setup as Sunday.','upper-assisted',2),[...panel.querySelectorAll('.section')].find(el=>/^B\. Strict/.test(el.querySelector('.section-title')?.textContent||'')));
+      panel.insertBefore(section('D. Controlled Floor Crunch — 2×10-15','Curl ribs toward pelvis without pulling your neck. Add a light plate against the chest when comfortable; leave 2 reps available.','crunch',2),panel.lastElementChild);
+    }else if(day==='thu'){
+      remove(/^C\. Front Squat|^D\. Choose One|^E\. Core/);
+      panel.querySelectorAll('.section-title').forEach(el=>el.textContent=el.textContent.replace('Deadlift — 3×3-5','Deadlift — 2×3-5'));
+      panel.querySelector('[data-key$="nov-dl-s3"]').remove();
+      panel.querySelectorAll('.exercise-note').forEach(el=>{
+        if(/Start below 70 kg/.test(el.textContent))el.textContent='Rest 2-3 min; leave 2 reps in reserve. No grinding. Reach both sets of 5 before adding load.';
+      });
+      panel.insertBefore(section('C. Hip Thrust — 2×8-12','Rest 90-120s. Controlled lockout without overextending your back.','hipthrust',2),panel.lastElementChild);
+      panel.insertBefore(section('D. Suitcase Carry — 2×25-40 m/side','Remain upright and breathe; add distance before load.','carry',2),panel.lastElementChild);
+      panel.insertBefore(section('E. Side Plank — 2×20-30 seconds/side','Use bent knees if needed. Stop before losing alignment; rest 45-60s.','sideplank',2),panel.lastElementChild);
+      panel.insertBefore(section('F. Easy Cardio — 15-20 min','Bike or incline walk at comfortable conversational effort. Not another interval session.','easycardio',1),panel.lastElementChild);
+    }else if(day==='tue'){
+      panel.querySelector('.rest-desc').textContent='Optional 20-30 min easy swim or other conversational cardio. Skip if fatigued. This is not another hard workout.';
+    }
+    const guidance=section('Six-week block — starts Dec 20','');
+    guidance.querySelector('.exercise-note').setAttribute('data-focus-guidance','');
+    panel.prepend(guidance);
+    if(day==='mon'||day==='thu'){
+      const power=[...panel.querySelectorAll('.section')].find(el=>/Hang Power Clean|A\. Power/.test(el.querySelector('.section-title')?.textContent||''));
+      power.querySelector('.exercise-note').textContent=day==='mon'
+        ?'3×2 crisp technical reps. Reset between reps; rest 2-3 min. No misses or grinding. Add load only with consistent speed and catches.'
+        :'Alternate hang power snatch and split jerk weekly: 3×2 crisp technical reps. Reset between reps; rest 2-3 min. No misses or grinding.';
+    }
+    document.getElementById('nov-sat').after(panel);
+  }
 }
 const deloadTextOriginals=new Map();
 function getDeloadDaysLeft(d=new Date()){
@@ -380,7 +485,7 @@ function renderCurrentDeload(){
   deloadTextOriginals.clear();
   document.querySelectorAll('[data-deload-guidance]').forEach(el=>el.remove());
   const mode=getProgramMode(viewDate);
-  if(mode==='legacy'||!getDeloadDaysLeft(viewDate))return;
+  if(mode==='legacy'||(!getDeloadDaysLeft(viewDate)&&!(mode==='focused'&&getFocusedWeek(viewDate)===4)))return;
   const panel=getCurrentDayElement();
   const changeText=(node,text)=>{
     if(!deloadTextOriginals.has(node))deloadTextOriginals.set(node,node.textContent);
@@ -391,7 +496,7 @@ function renderCurrentDeload(){
   guidance.setAttribute('data-deload-guidance','');
   const heading=document.createElement('div');
   heading.className='section-title';
-  heading.textContent='PERIOD DELOAD — optional, symptom-led';
+  heading.textContent=mode==='focused'&&getFocusedWeek(viewDate)===4&&!getDeloadDaysLeft(viewDate)?'PLANNED BLOCK DELOAD — Week 4':'PERIOD DELOAD — optional, symptom-led';
   const description=document.createElement('div');
   description.className='exercise-note';
   description.textContent='For this 7-day window: at most 2 working sets per exercise; use lighter loads as needed for RPE 6-7 (3-4 reps in reserve). No PRs, failed reps, negatives, or extra grip work. Optional accessories may be skipped. All logging fields stay available; leave unused sets blank. Rest instead if pain or fatigue prevents comfortable training. Tap the button to end early when ready.';
@@ -426,7 +531,7 @@ function renderCurrentDeload(){
     if(/Unassisted Pull-Ups|Pull-Up Singles/.test(label)){
       replaceLeafText(title,'A. Assisted Pull-Ups — 2×3-5');
       replaceLeafText(section.querySelector('.exercise-note'),'Use enough band or leg assistance to leave 3-4 clean reps in reserve. Rest 2-3 min. No unassisted tests, grinding, or negatives during this deload.');
-    }else if(/HIIT —/.test(label)){
+    }else if(/HIIT —|WOD —/.test(label)){
       replaceLeafText(title,'C. Deload Conditioning — Easy Cardio');
       replaceLeafText(section.querySelector('.exercise-note'),'Replace the WOD with 15-25 min easy walking, cycling, or another comfortable mode at RPE 3-4. No intervals, timed rounds, or all-out work. Shorten or skip if symptoms worsen; log mode and duration below.');
     }else if(/Hang Power Clean|A\. Power/.test(label)){
@@ -535,7 +640,7 @@ function updateDateDisplay(){
   const tbtn=document.getElementById('todayBtn');
   const mode=getProgramMode(viewDate);
   const wk=getWeekNum(viewDate);
-  const wkLabel=mode==='december'?(ds<='2026-12-12'?' — Shifted training week':' — WOD-first schedule'):mode==='recovery'?' — Recovery Re-entry':mode==='november'?' — Build Week '+getNewProgramWeek(viewDate):wk>0&&wk<=12?' — Week '+wk:wk>12?' — Post-program':'';
+  const wkLabel=mode==='focused'?' — Focused Block Week '+getFocusedWeek(viewDate):mode==='december'?(ds<='2026-12-12'?' — Shifted training week':' — WOD-first schedule'):mode==='recovery'?' — Recovery Re-entry':mode==='november'?' — Build Week '+getNewProgramWeek(viewDate):wk>0&&wk<=12?' — Week '+wk:wk>12?' — Post-program':'';
   if(isToday){disp.textContent='📅 Today';sub.textContent=dateStr(viewDate)+wkLabel;} else {disp.textContent=dayNames[viewDate.getDay()]+', '+monthNames[viewDate.getMonth()]+' '+viewDate.getDate();sub.textContent=wkLabel.trim();}
   tbtn.classList.toggle('on-today',isToday);
   const phaseSelector=document.getElementById('phaseSelector');
@@ -550,7 +655,9 @@ function updateDateDisplay(){
     document.getElementById('phaseInfo').textContent='Nov 11-14 — restore movement, breathing, and training tolerance — RPE 6-7';
   }else{
     phaseSelector.style.display='none';deloadWrap.style.display='block';title.textContent='STRENGTH + PULL-UPS + ENGINE';
-    document.getElementById('phaseInfo').textContent=mode==='december'
+    document.getElementById('phaseInfo').textContent=mode==='focused'
+      ?'Focused Block Week '+getFocusedWeek(viewDate)+' — Sun WOD / Mon lower + clean / Wed pull-ups + upper / Thu Olympic skill + hinge. No pulley equipment.'
+      :mode==='december'
       ?(ds<='2026-12-12'?'Dec 7-10: Mon WOD / Tue squat / Wed upper / Thu deadlift. Fri-Sat rest.':'Sun WOD / Mon squat / Wed upper / Thu deadlift. Under 60 min.')
       :'Build Week '+getNewProgramWeek(viewDate)+' — 4 sessions under 60 min — add reps before load';
   }
@@ -584,7 +691,7 @@ function autoSave(){
   const ds=dateStr(viewDate);
   const el=getCurrentDayElement();
   if(!el)return;
-  const data=getProgramMode(viewDate)==='december'?JSON.parse(localStorage.getItem('t_'+cDay+'_'+ds)||'{}'):{};
+  const data=['december','focused'].includes(getProgramMode(viewDate))?JSON.parse(localStorage.getItem('t_'+cDay+'_'+ds)||'{}'):{};
   let hasData=false;
   el.querySelectorAll('[data-key]').forEach(inp=>{
     const k=inp.getAttribute('data-key');
@@ -599,7 +706,7 @@ function autoSave(){
 }
 function saveData(){
   const ds=dateStr(viewDate);
-  const el=getCurrentDayElement();const data=getProgramMode(viewDate)==='december'?JSON.parse(localStorage.getItem('t_'+cDay+'_'+ds)||'{}'):{};
+  const el=getCurrentDayElement();const data=['december','focused'].includes(getProgramMode(viewDate))?JSON.parse(localStorage.getItem('t_'+cDay+'_'+ds)||'{}'):{};
   el.querySelectorAll('[data-key]').forEach(inp=>{
     const k=inp.getAttribute('data-key');
     if(inp.type==='checkbox')data[k]=inp.checked;else data[k]=inp.value;
@@ -622,7 +729,7 @@ function loadCurrentDay(){
       const v=data[k];
       if(v!==undefined){usedKeys=true;if(inp.type==='checkbox')inp.checked=v;else inp.value=v;}
     });
-    if(!usedKeys&&getProgramMode(viewDate)!=='december'){
+    if(!usedKeys&&!['december','focused'].includes(getProgramMode(viewDate))){
       el.querySelectorAll('input,select,textarea').forEach((inp,i)=>{
         const v=data[cDay+'_'+i];
         if(v!==undefined){if(inp.type==='checkbox')inp.checked=v;else inp.value=v;}
@@ -645,7 +752,7 @@ function loadData(){
       const v=data[k];
       if(v!==undefined){usedKeys=true;if(inp.type==='checkbox')inp.checked=v;else inp.value=v;}
     });
-    if(!usedKeys&&getProgramMode(viewDate)!=='december'){
+    if(!usedKeys&&!['december','focused'].includes(getProgramMode(viewDate))){
       el.querySelectorAll('input,select,textarea').forEach((inp,i)=>{
         const v=data[cDay+'_'+i];
         if(v!==undefined){if(inp.type==='checkbox')inp.checked=v;else inp.value=v;}
@@ -656,6 +763,7 @@ function loadData(){
   }
 }
 createDecemberPanels();
+createFocusedPanels();
 const dayMap=['sun','mon','tue','wed','thu','fri','sat'];cDay=dayMap[new Date().getDay()];updateDeloadBtn();updateDateDisplay();activateCurrentDay();clearCurrentFields();loadCurrentDay();
 </script>
 </body>
